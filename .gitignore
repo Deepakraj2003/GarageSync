@@ -1,0 +1,20 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+app/build/
+app/release/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Firebase config is environment-specific; add your own from the Firebase console.
+app/google-services.json

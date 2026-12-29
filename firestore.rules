@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVehicleMember(vehicleId) {
+      return isSignedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.members;
+    }
+
+    match /vehicles/{vehicleId} {
+      allow read, update, delete: if isVehicleMember(vehicleId);
+      allow create: if isSignedIn() && request.auth.uid in request.resource.data.members;
+
+      match /fuelEntries/{entryId} {
+        allow read, create, update, delete: if isVehicleMember(vehicleId);
+      }
+    }
+  }
+}
