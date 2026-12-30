@@ -1,545 +1,245 @@
 package com.garagesync.app.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LocalGasStation
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.NotificationsNone
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import com.garagesync.app.data.model.FuelEntry
+import androidx.compose.ui.unit.*
+import com.garagesync.app.data.logic.*
+import com.garagesync.app.data.model.*
 import com.garagesync.app.ui.GarageSyncViewModel
-import com.garagesync.app.ui.theme.AccentBlue
-import com.garagesync.app.ui.theme.AccentPink
-import com.garagesync.app.ui.theme.AccentPurple
-import com.garagesync.app.ui.theme.AccentTeal
-import com.garagesync.app.ui.theme.OnSurfaceMutedDark
-import com.garagesync.app.ui.theme.OrangePrimaryDark
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-import kotlin.math.roundToInt
+import com.garagesync.app.ui.components.*
+import com.garagesync.app.ui.theme.*
+import com.garagesync.app.util.*
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 @Composable
-fun HomeScreen(
-    viewModel: GarageSyncViewModel,
-    onAddFuel: (String) -> Unit,
-    onEditEntry: (String, String) -> Unit,
-    onOpenService: (String) -> Unit,
-    onOpenPapers: (String) -> Unit,
-    onOpenReminders: (String) -> Unit,
-    onOpenDetails: (String) -> Unit,
-    onSignOut: () -> Unit,
-) {
-    val entries by viewModel.fuelEntries.collectAsState()
-    val vehicleId = viewModel.vehicleId.collectAsState().value
-    val vehicles by viewModel.vehicles.collectAsState()
-    val vehicle = vehicles.firstOrNull { it.id == vehicleId }
-    var showReminderDialog by remember { mutableStateOf(false) }
-    var showAddVehicleDialog by remember { mutableStateOf(false) }
+fun HomeScreen(viewModel: GarageSyncViewModel, data: VehicleData, go: (String) -> Unit) {
+    val documents by viewModel.documents.collectAsState()
+    val custom by viewModel.reminders.collectAsState()
+    val name by viewModel.displayName.collectAsState()
+    val user by viewModel.currentUser.collectAsState()
+    val items = remember(data.vehicle, documents, custom) { reminderItems(data.vehicle, documents, custom) }
+    NotificationPermission(needed = items.isNotEmpty())
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Spacer(modifier = Modifier.height(12.dp))
+    Column(
+        Modifier.fillMaxSize().background(colors.background).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { go("garage") },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(text = "GarageSync", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Row {
-                        IconButton(onClick = { /* notifications: coming soon */ }) {
-                            Icon(Icons.Filled.NotificationsNone, contentDescription = "Notifications", tint = OnSurfaceMutedDark)
-                        }
-                        IconButton(onClick = onSignOut) {
-                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign out", tint = OnSurfaceMutedDark)
-                        }
-                    }
+                    Label(data.vehicle.name, Modifier.weight(1f, fill = false), size = 22f, weight = 600, maxLines = 1)
+                    GlyphIcon(Glyph.ChevronDown, size = 20, stroke = 2f, tint = colors.muted)
                 }
-                Spacer(modifier = Modifier.height(16.dp))
             }
+            IconTap(Glyph.Bell, "Reminders", { go("reminders") }, stroke = 1.7f)
+            Box(
+                Modifier.offset(x = 6.dp).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { go("profile") }.semantics { contentDescription = "Profile" },
+                contentAlignment = Alignment.Center,
+            ) { Initial(name.ifBlank { user.contact() }, 36.dp, 15f, colors.card, colors.ink, 600) }
         }
-
-        if (vehicleId == null) {
-            item {
-                EmptyGarageCard(onAddVehicle = { showAddVehicleDialog = true })
-            }
+        if (data.fuel.isEmpty() && data.service.isEmpty()) {
+            GettingStarted(data, documents.isNotEmpty(), viewModel, go)
         } else {
-            dashboardBody(
-                vehicleName = vehicle?.name ?: "My Vehicle",
-                entries = entries,
-                nextServiceDueKm = vehicle?.nextServiceDueKm,
-                nextServiceNote = vehicle?.nextServiceNote.orEmpty(),
-                onAddFuel = { onAddFuel(vehicleId) },
-                onOpenService = { onOpenService(vehicleId) },
-                onOpenPapers = { onOpenPapers(vehicleId) },
-                onOpenReminders = { onOpenReminders(vehicleId) },
-                onOpenDetails = { onOpenDetails(vehicleId) },
-                onEditEntry = { entryId -> onEditEntry(vehicleId, entryId) },
-                onSetReminder = { showReminderDialog = true },
-            )
+            Dashboard(data, items, go)
         }
-    }
-
-    if (showReminderDialog && vehicleId != null) {
-        NextServiceDialog(
-            initialDueKm = vehicle?.nextServiceDueKm,
-            initialNote = vehicle?.nextServiceNote.orEmpty(),
-            onDismiss = { showReminderDialog = false },
-            onSave = { dueKm, note ->
-                viewModel.setNextServiceReminder(vehicleId, dueKm, note) { showReminderDialog = false }
-            },
-        )
-    }
-
-    if (showAddVehicleDialog) {
-        AddVehicleDialog(
-            onDismiss = { showAddVehicleDialog = false },
-            onSave = { name, makeModel ->
-                viewModel.createVehicle(name, makeModel) { showAddVehicleDialog = false }
-            },
-        )
+        Spacer(Modifier.height(10.dp))
     }
 }
 
 @Composable
-private fun EmptyGarageCard(onAddVehicle: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = OnSurfaceMutedDark)
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("No vehicles yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            "Add your vehicle to start tracking fuel, service and papers.",
-            style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceMutedDark,
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-        Button(onClick = onAddVehicle, shape = RoundedCornerShape(16.dp)) {
-            Text("Add your vehicle")
-        }
-    }
-}
-
-internal fun LazyListScope.dashboardBody(
-    vehicleName: String,
-    entries: List<FuelEntry>,
-    nextServiceDueKm: Double?,
-    nextServiceNote: String,
-    onAddFuel: () -> Unit,
-    onOpenService: () -> Unit,
-    onOpenPapers: () -> Unit,
-    onOpenReminders: () -> Unit,
-    onOpenDetails: () -> Unit,
-    onEditEntry: (String) -> Unit,
-    onSetReminder: () -> Unit,
-    onVehicleClick: (() -> Unit)? = null,
-) {
-    val lastOdometer = entries.firstOrNull()?.odometerKm
-    val latestMileage = entries.firstOrNull { it.mileageKmPerLitre != null }?.mileageKmPerLitre
-    val monthlySpend = entries.filter { it.isThisMonth() }.sumOf { it.amount }
-    val totalSpend = entries.sumOf { it.amount }
-    val avgMileage = entries.mapNotNull { it.mileageKmPerLitre }.takeIf { it.isNotEmpty() }?.average()
-    val latestCostPerKm = entries.firstOrNull { it.costPerKm != null }?.costPerKm
-
-    item {
-        Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-            VehicleCard(vehicleName = vehicleName, lastOdometer = lastOdometer, onClick = onVehicleClick)
-
-            Spacer(modifier = Modifier.height(16.dp))
-            OverviewCard(
-                lastOdometer = lastOdometer,
-                latestMileage = latestMileage,
-                monthlySpend = monthlySpend,
-                totalSpend = totalSpend,
-                avgMileage = avgMileage,
-                latestCostPerKm = latestCostPerKm,
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-            QuickActionsGrid(
-                onAddFuel = onAddFuel,
-                onOpenService = onOpenService,
-                onOpenPapers = onOpenPapers,
-                onOpenReminders = onOpenReminders,
-                onOpenDetails = onOpenDetails,
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-            NextServiceCard(
-                currentOdometer = lastOdometer,
-                dueKm = nextServiceDueKm,
-                note = nextServiceNote,
-                onSetReminder = onSetReminder,
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(text = "Recent fuel entries", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-    }
-
-    items(entries) { entry ->
-        Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-            FuelEntryRow(entry, onClick = { onEditEntry(entry.id) })
-        }
-    }
-
-    item { Spacer(modifier = Modifier.height(24.dp)) }
-}
-
-@Composable
-private fun VehicleCard(vehicleName: String, lastOdometer: Double?, onClick: (() -> Unit)?) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier
-            .fillMaxWidth()
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+private fun Dashboard(data: VehicleData, items: List<ReminderItem>, go: (String) -> Unit) {
+    Hero(Modifier.offset(y = (-4).dp), onClick = { go("service") }, gap = 14.dp) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Figure(number(data.odometer), 60)
+                Label("km driven", size = 16f, weight = 500)
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(vehicleName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    text = lastOdometer?.let { "${it.roundToInt()} km on the clock" } ?: "No entries yet",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceMutedDark,
-                )
-            }
-            if (onClick != null) {
-                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = OnSurfaceMutedDark)
-            }
-        }
-    }
-}
-
-@Composable
-private fun OverviewCard(
-    lastOdometer: Double?,
-    latestMileage: Double?,
-    monthlySpend: Double,
-    totalSpend: Double,
-    avgMileage: Double?,
-    latestCostPerKm: Double?,
-) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-                OverviewCell(modifier = Modifier.weight(1f), label = "Odometer", value = lastOdometer?.let { "${it.roundToInt()} km" } ?: "--")
-                VerticalDivider(color = MaterialTheme.colorScheme.outline)
-                OverviewCell(modifier = Modifier.weight(1f), label = "Mileage", value = latestMileage?.let { "${(it * 10).roundToInt() / 10.0} km/l" } ?: "--")
-                VerticalDivider(color = MaterialTheme.colorScheme.outline)
-                OverviewCell(modifier = Modifier.weight(1f), label = "Avg mileage", value = avgMileage?.let { "${(it * 10).roundToInt() / 10.0} km/l" } ?: "--")
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-                OverviewCell(modifier = Modifier.weight(1f), label = "This month", value = "\u20B9${monthlySpend.roundToInt()}")
-                VerticalDivider(color = MaterialTheme.colorScheme.outline)
-                OverviewCell(modifier = Modifier.weight(1f), label = "Total spent", value = "\u20B9${totalSpend.roundToInt()}")
-                VerticalDivider(color = MaterialTheme.colorScheme.outline)
-                OverviewCell(modifier = Modifier.weight(1f), label = "Cost / km", value = latestCostPerKm?.let { "\u20B9${(it * 100).roundToInt() / 100.0}" } ?: "--")
-            }
-        }
-    }
-}
-
-@Composable
-private fun OverviewCell(modifier: Modifier = Modifier, label: String, value: String) {
-    Column(
-        modifier = modifier.padding(vertical = 14.dp, horizontal = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = OnSurfaceMutedDark)
-    }
-}
-
-@Composable
-private fun QuickActionsGrid(
-    onAddFuel: () -> Unit,
-    onOpenService: () -> Unit,
-    onOpenPapers: () -> Unit,
-    onOpenReminders: () -> Unit,
-    onOpenDetails: () -> Unit,
-) {
-    Column {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickActionTile(modifier = Modifier.weight(1f), icon = Icons.Filled.LocalGasStation, label = "Fuel Tracker", accentColor = OrangePrimaryDark, onClick = onAddFuel)
-            QuickActionTile(modifier = Modifier.weight(1f), icon = Icons.Filled.Build, label = "Service", accentColor = AccentBlue, onClick = onOpenService)
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickActionTile(modifier = Modifier.weight(1f), icon = Icons.Filled.Lock, label = "Vault", accentColor = AccentPurple, onClick = onOpenPapers)
-            QuickActionTile(modifier = Modifier.weight(1f), icon = Icons.Filled.NotificationsActive, label = "Reminders", accentColor = AccentPink, onClick = onOpenReminders)
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickActionTile(modifier = Modifier.weight(1f), icon = Icons.Filled.Info, label = "Details", accentColor = AccentTeal, onClick = onOpenDetails)
-            Spacer(modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun QuickActionTile(
-    modifier: Modifier = Modifier,
-    icon: ImageVector,
-    label: String,
-    accentColor: Color,
-    onClick: () -> Unit,
-) {
-    Card(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(24.dp))
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun NextServiceCard(currentOdometer: Double?, dueKm: Double?, note: String, onSetReminder: () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Next service", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onSetReminder) {
-                    Text(if (dueKm != null) "Edit" else "Set", color = OrangePrimaryDark)
+            data.average?.let {
+                Column(horizontalAlignment = Alignment.End) {
+                    Figure(oneDecimal(it), 30)
+                    Label("${data.vehicle.mileageUnit} average", size = 16f, weight = 500)
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            val progress = if (dueKm != null && dueKm > 0 && currentOdometer != null) {
-                (currentOdometer / dueKm).toFloat().coerceIn(0f, 1f)
-            } else {
-                0f
+        }
+        val left = data.kmToService
+        val progress = data.serviceProgress
+        if (left != null && progress != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Label(if (left >= 0) "Service in ${km(left)}" else "Service overdue by ${km(-left)}", weight = 600)
+                    Label("${(progress * 100).toInt()}%", weight = 600)
+                }
+                Meter(progress, Amber, colors.heroTrack, 6.dp)
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(MaterialTheme.colorScheme.outline),
+        }
+    }
+    Row(Modifier.fillMaxWidth()) {
+        listOf(
+            Triple("Add fuel", Glyph.Fuel, "new/fuel"),
+            Triple("Add service", Glyph.Wrench, "new/service"),
+            Triple("Reminders", Glyph.Bell, "reminders"),
+            Triple("Details", Glyph.Info, "details"),
+        ).forEach { (label, glyph, route) ->
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button) { go(route) },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(OrangePrimaryDark),
-                )
+                Box(Modifier.size(56.dp).clip(CircleShape).background(colors.card), contentAlignment = Alignment.Center) { GlyphIcon(glyph) }
+                Label(label, size = 14f, weight = 500, maxLines = 1)
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = if (dueKm != null) {
-                    "Due at ${dueKm.roundToInt()} km" + if (note.isNotBlank()) " \u00B7 $note" else ""
-                } else {
-                    "Add a due odometer to get reminders"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceMutedDark,
-            )
+        }
+    }
+    SpendingPanel(data, onOpen = { go("insights") })
+    Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 2.dp)) {
+        val next = items.firstOrNull { it.dueMillis != null }
+        val last = data.fuel.maxByOrNull { it.dateMillis }
+        if (next != null) {
+            val (value, note) = daysLeftText(next.dueMillis!!)
+            EntryRow(next.title, fullDate(next.dueMillis), value, note, Glyph.Bell) { go("reminders") }
+            if (last != null) Divider()
+        }
+        if (last != null) {
+            EntryRow(
+                "Last fill-up", "${shortDate(last.dateMillis)}, ${quantity(last.litres)} ${data.vehicle.fuelUnit}", money(last.amount),
+                last.mileageKmPerLitre?.let { "${oneDecimal(it)} ${data.vehicle.mileageUnit}" } ?: "No mileage yet", Glyph.Fuel,
+            ) { go("fuel/${last.id}") }
+        }
+        if (next == null) {
+            if (last != null) Divider()
+            EntryRow("No dates coming up", "Add insurance, PUC or your own reminder", glyph = Glyph.Bell) { go("reminders") }
         }
     }
 }
 
-@Composable
-internal fun NextServiceDialog(
-    initialDueKm: Double?,
-    initialNote: String,
-    onDismiss: () -> Unit,
-    onSave: (Double?, String) -> Unit,
-) {
-    var dueKm by remember { mutableStateOf(initialDueKm?.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() } ?: "") }
-    var note by remember { mutableStateOf(initialNote) }
+fun daysLeftText(millis: Long): Pair<String, String> {
+    val days = daysUntil(millis)
+    return when {
+        days == 0 -> "Today" to "due"
+        days == 1 -> "1 day" to "left"
+        days > 1 -> "$days days" to "left"
+        days == -1 -> "1 day" to "overdue"
+        else -> "${-days} days" to "overdue"
+    }
+}
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Set next service") },
-        text = {
+@Composable
+private fun SpendingPanel(data: VehicleData, onOpen: () -> Unit) {
+    val months = remember(data) { data.months(6) }
+    var selected by rememberSaveable { mutableIntStateOf(5) }
+    val month = months[selected]
+    val previous = months.getOrNull(selected - 1)
+    Panel(padding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
-                OutlinedTextField(
-                    value = dueKm,
-                    onValueChange = { dueKm = it },
-                    label = { Text("Due odometer (km)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Label("Spent in ${month.month.longName()}", color = colors.muted)
+                Figure(money(month.total), 34, Modifier.padding(top = 2.dp))
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(dueKm.toDoubleOrNull(), note) }) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-internal fun FuelEntryRow(entry: FuelEntry, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier
-            .padding(vertical = 6.dp)
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(OrangePrimaryDark.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.LocalGasStation, contentDescription = null, tint = OrangePrimaryDark, modifier = Modifier.size(22.dp))
+            val diff = previous?.let { month.total - it.total }
+            when {
+                diff == null -> Pill("First month shown", colors.background, colors.ink)
+                diff == 0.0 -> Pill("Same as ${previous.month.shortName()}", colors.chip, colors.ink)
+                diff > 0 -> Pill("${money(diff)} more than ${previous.month.shortName()}", colors.chip, colors.ink)
+                else -> Pill("${money(-diff)} less than ${previous.month.shortName()}", colors.good, colors.onGood)
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text("${entry.odometerKm.roundToInt()} km \u00B7 ${entry.litres} L", fontWeight = FontWeight.SemiBold)
-                val dateText = entry.dateMillis.takeIf { it > 0 }?.let { formatDate(it) }
-                val mileageText = entry.mileageKmPerLitre?.let { "${(it * 10).roundToInt() / 10.0} km/l" } ?: "First entry"
-                Text(
-                    text = listOfNotNull(dateText, mileageText).joinToString(" \u00B7 "),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurfaceMutedDark,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("\u20B9${entry.amount.roundToInt()}", fontWeight = FontWeight.Bold)
-                if (entry.isPending) {
-                    Text("Syncing\u2026", style = MaterialTheme.typography.labelMedium, color = OrangePrimaryDark)
-                }
-            }
+        }
+        BarChart(
+            months.map { Bar(it.month.shortName(), it.fuel, it.service, "${it.month.longName()}, ${money(it.total)}") },
+            selected, { selected = it }, barArea = 114.dp, Modifier.padding(top = 10.dp), showEmpty = true,
+        )
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Legend(colors.strong, "Fuel", money(month.fuel), size = 14f)
+            Legend(Amber, "Service", money(month.service), size = 14f)
         }
     }
 }
 
-internal fun formatDate(millis: Long): String =
-    SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
+@Composable
+private fun GettingStarted(data: VehicleData, hasPapers: Boolean, viewModel: GarageSyncViewModel, go: (String) -> Unit) {
+    var settingService by rememberSaveable { mutableStateOf(false) }
+    val vehicle = data.vehicle
+    data class Step(val title: String, val note: String, val done: Boolean, val open: () -> Unit)
+    val steps = listOf(
+        Step("Vehicle added", listOf(vehicle.name, km(data.odometer)).joinToString(", "), true) { go("details") },
+        Step("Log your first fill-up", "Starts your mileage", false) { go("new/fuel") },
+        Step(
+            "Set the next service", if (vehicle.hasNextService) nextServiceText(vehicle) else "Get a reminder before it is due", vehicle.hasNextService,
+        ) { settingService = true },
+        Step("Save your papers", "RC, insurance, PUC and licence", hasPapers) { go("vault") },
+    )
+    val done = steps.count { it.done }
+    Hero(gap = 16.dp) {
+        Column {
+            Figure("Your ${vehicle.type.lowercase()} is ready", 32)
+            Label("A few quick steps and GarageSync starts working for you.", Modifier.padding(top = 6.dp), size = 16f, color = colors.heroMuted)
+        }
+        Column {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(steps.size) { Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(if (it < done) Amber else colors.heroTrack)) }
+            }
+            Label("$done of ${steps.size} done", Modifier.padding(top = 8.dp), size = 14f, color = colors.heroMuted)
+        }
+    }
+    Panel(padding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)) {
+        steps.forEachIndexed { i, step ->
+            if (i > 0) Divider()
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = step.open).heightIn(min = 68.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (step.done) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(Amber), contentAlignment = Alignment.Center) {
+                        GlyphIcon(Glyph.Check, size = 20, stroke = 2.4f, tint = Navy)
+                    }
+                } else {
+                    Box(Modifier.size(34.dp).border(2.dp, colors.outline, CircleShape))
+                }
+                Column(Modifier.weight(1f)) {
+                    Label(step.title, size = 16f, weight = 600)
+                    Label(step.note, size = 14f, color = colors.muted)
+                }
+                if (!step.done) GlyphIcon(Glyph.ChevronRight, size = 22, stroke = 2f)
+            }
+        }
+    }
+    Panel {
+        Row(Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+            listOf(38, 58, 46, 70, 52, 88).forEach { Box(Modifier.size(30.dp, it.dp).clip(RoundedCornerShape(8.dp)).background(colors.line)) }
+        }
+        Spacer(Modifier.height(8.dp))
+        Divider()
+        Label("Your spending graph will show here", Modifier.padding(top = 12.dp), size = 16f, weight = 600)
+        Label("It appears after your first entry.", size = 14f, color = colors.muted)
+    }
+    if (settingService) NextServiceDialog(data, viewModel) { settingService = false }
+}
 
-private fun FuelEntry.isThisMonth(): Boolean {
-    val entryCal = Calendar.getInstance().apply { timeInMillis = dateMillis }
-    val nowCal = Calendar.getInstance()
-    return entryCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
-        entryCal.get(Calendar.MONTH) == nowCal.get(Calendar.MONTH)
+@Composable
+fun NoVehicleScreen(viewModel: GarageSyncViewModel, go: (String) -> Unit) {
+    var joining by rememberSaveable { mutableStateOf(false) }
+    Page("GarageSync", isTab = true, trailing = { TextTap("Profile", { go("profile") }) }) {
+        Hero(gap = 18.dp) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(Amber), contentAlignment = Alignment.Center) {
+                GlyphIcon(Glyph.Car, size = 34, stroke = 1.9f, tint = Navy)
+            }
+            Column {
+                Figure("Add your first vehicle", 32)
+                Label("Then log fuel and service, and keep its papers safe.", Modifier.padding(top = 6.dp), size = 16f, color = colors.heroMuted)
+            }
+            FilledButton("Add vehicle", { go("vehicle") })
+        }
+        OutlineButton("Join with an invite code", Glyph.Plus, { joining = true })
+    }
+    if (joining) JoinDialog(viewModel) { joining = false }
 }

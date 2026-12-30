@@ -1,23 +1,35 @@
 package com.garagesync.app.ui
 
+import android.app.Activity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.garagesync.app.AppGraph
+import com.garagesync.app.data.Prefs
+import com.garagesync.app.data.logic.VehicleData
+import com.garagesync.app.data.model.Attachment
 import com.garagesync.app.data.model.CustomReminder
 import com.garagesync.app.data.model.DocumentVersion
 import com.garagesync.app.data.model.FuelEntry
-import com.garagesync.app.data.model.FuelFillReport
 import com.garagesync.app.data.model.PaperDocument
 import com.garagesync.app.data.model.ServiceEntry
 import com.garagesync.app.data.model.Vehicle
 import com.garagesync.app.data.model.VehicleDetailField
+import com.garagesync.app.data.repo.InviteException
+import com.garagesync.app.data.repo.PhoneCode
+import com.google.android.gms.tasks.Task
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -28,259 +40,294 @@ import kotlinx.coroutines.launch
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class GarageSyncViewModel(appGraph: AppGraph) : ViewModel() {
 
+    private val settings = appGraph.settings
     private val authRepository = appGraph.authRepository
     private val vehicleRepository = appGraph.vehicleRepository
     private val fuelRepository = appGraph.fuelRepository
     private val serviceRepository = appGraph.serviceRepository
     private val paperRepository = appGraph.paperRepository
 
-    val currentUser: StateFlow<FirebaseUser?> = authRepository.authState
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), authRepository.currentUser)
+    val prefs: StateFlow<Prefs> = settings.prefs
 
-    val vehicles: StateFlow<List<Vehicle>> = currentUser
+    val currentUser: StateFlow<FirebaseUser?> = authRepository.authState
+        .stateIn(viewModelScope, SharingStarted.Eagerly, authRepository.currentUser)
+
+    private val _displayName = MutableStateFlow(authRepository.currentUser?.displayName.orEmpty())
+    val displayName: StateFlow<String> = _displayName.asStateFlow()
+
+    private fun <T> Flow<T>.share(initial: T) = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
+
+    private val vehicles: StateFlow<List<Vehicle>?> = currentUser
         .map { it?.uid }
         .distinctUntilChanged()
         .flatMapLatest { uid ->
-            if (uid == null) flowOf(emptyList()) else vehicleRepository.observeVehiclesForUser(uid).catch { emit(emptyList()) }
+            if (uid == null) {
+                flowOf(null)
+            } else {
+                vehicleRepository.observeVehiclesForUser(uid)
+                    .map { list -> list.sortedBy { it.name.lowercase() } as List<Vehicle>? }
+                    .catch { emit(emptyList()) }
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .share(null)
 
-    /** The user's first vehicle, or null if they haven't added one yet. */
-    val vehicleId: StateFlow<String?> = vehicles
-        .map { it.firstOrNull()?.id }
+    /** Null until the first load finishes, so screens can tell "loading" from "no vehicles yet". */
+    val garage: StateFlow<List<VehicleData>?> = vehicles
+        .map { list -> list?.map { it.id } }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .flatMapLatest { ids ->
+            when {
+                ids == null -> flowOf(null)
+                ids.isEmpty() -> flowOf(emptyMap())
+                else -> combine(ids.map { id -> entriesFlow(id) }) { it.toMap() }
+            }
+        }
+        .combine(vehicles) { entries, list ->
+            if (entries == null || list == null) {
+                null
+            } else {
+                list.map { v -> VehicleData(v, entries[v.id]?.first.orEmpty(), entries[v.id]?.second.orEmpty()) }
+            }
+        }
+        .share(null)
 
-    val fuelEntries: StateFlow<List<FuelEntry>> = vehicleId
-        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else fuelRepository.observeEntries(id).catch { emit(emptyList()) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private fun entriesFlow(id: String): Flow<Pair<String, Pair<List<FuelEntry>, List<ServiceEntry>>>> = combine(
+        fuelRepository.observeEntries(id).catch { emit(emptyList()) },
+        serviceRepository.observeEntries(id).catch { emit(emptyList()) },
+    ) { fuel, service -> id to (fuel to service) }
 
-    private val _authError = MutableStateFlow<String?>(null)
-    val authError: StateFlow<String?> = _authError.asStateFlow()
+    val selected: StateFlow<VehicleData?> = combine(garage, prefs) { list, prefs ->
+        list?.firstOrNull { it.vehicle.id == prefs.selectedVehicleId } ?: list?.firstOrNull()
+    }.share(null)
 
-    private val _isAuthBusy = MutableStateFlow(false)
-    val isAuthBusy: StateFlow<Boolean> = _isAuthBusy.asStateFlow()
+    private fun <T> forSelected(source: (String) -> Flow<List<T>>): StateFlow<List<T>> = selected
+        .map { it?.vehicle?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else source(id).catch { emit(emptyList()) } }
+        .share(emptyList())
 
-    private val _isSaving = MutableStateFlow(false)
-    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+    val documents: StateFlow<List<PaperDocument>> = forSelected(paperRepository::observeDocuments)
+    val reminders: StateFlow<List<CustomReminder>> = forSelected(vehicleRepository::observeReminders)
+    val details: StateFlow<List<VehicleDetailField>> = forSelected(vehicleRepository::observeDetails)
 
-    fun signIn(email: String, password: String) {
-        _isAuthBusy.value = true
-        _authError.value = null
+    fun versionsFlow(documentId: String): Flow<List<DocumentVersion>> {
+        val id = selected.value?.vehicle?.id ?: return flowOf(emptyList())
+        return paperRepository.observeVersions(id, documentId).catch { emit(emptyList()) }
+    }
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun showMessage(text: String?) {
+        _message.value = text
+    }
+
+    private fun Task<*>.reportFailure() {
+        addOnFailureListener { showMessage("That change couldn't be saved. ${it.localizedMessage.orEmpty()}".trim()) }
+    }
+
+    private val _vaultUnlocked = MutableStateFlow(false)
+    val vaultUnlocked: StateFlow<Boolean> = _vaultUnlocked.asStateFlow()
+
+    fun setVaultUnlocked(unlocked: Boolean) {
+        _vaultUnlocked.value = unlocked
+    }
+
+    var openAttachment: Attachment? = null
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private fun busy(block: suspend () -> Unit) {
+        if (_isBusy.value) return
+        _isBusy.value = true
         viewModelScope.launch {
-            authRepository.signIn(email, password)
-                .onFailure { _authError.value = it.message ?: "Sign in failed" }
-            _isAuthBusy.value = false
+            try {
+                block()
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
-    fun signUp(email: String, password: String) {
-        _isAuthBusy.value = true
-        _authError.value = null
-        viewModelScope.launch {
-            authRepository.signUp(email, password)
-                .onFailure { _authError.value = it.message ?: "Sign up failed" }
-            _isAuthBusy.value = false
-        }
+    fun signIn(email: String, password: String) = busy {
+        authRepository.signIn(email, password)
+            .onSuccess { _displayName.value = authRepository.currentUser?.displayName.orEmpty() }
+            .onFailure { showMessage(it.localizedMessage ?: "Sign in failed") }
     }
 
-    fun signOut() = authRepository.signOut()
-
-    fun vehicle(vehicleId: String): Vehicle? = vehicles.value.firstOrNull { it.id == vehicleId }
-
-    fun fuelEntriesFlow(vehicleId: String): Flow<List<FuelEntry>> =
-        fuelRepository.observeEntries(vehicleId).catch { emit(emptyList()) }
-
-    fun serviceEntriesFlow(vehicleId: String): Flow<List<ServiceEntry>> =
-        serviceRepository.observeEntries(vehicleId).catch { emit(emptyList()) }
-
-    fun documentsFlow(vehicleId: String): Flow<List<PaperDocument>> =
-        paperRepository.observeDocuments(vehicleId).catch { emit(emptyList()) }
-
-    fun documentVersionsFlow(vehicleId: String, documentId: String): Flow<List<DocumentVersion>> =
-        paperRepository.observeVersions(vehicleId, documentId).catch { emit(emptyList()) }
-
-    fun vehicleDetailsFlow(vehicleId: String): Flow<List<VehicleDetailField>> =
-        vehicleRepository.observeDetails(vehicleId).catch { emit(emptyList()) }
-
-    fun customRemindersFlow(vehicleId: String): Flow<List<CustomReminder>> =
-        vehicleRepository.observeReminders(vehicleId).catch { emit(emptyList()) }
-
-    fun addFuelEntry(
-        vehicleId: String,
-        odometerKm: Double,
-        litres: Double,
-        amount: Double,
-        fuelStation: String,
-        dateMillis: Long,
-        onDone: (FuelFillReport?) -> Unit,
-    ) {
-        val uid = currentUser.value?.uid ?: return
-        _isSaving.value = true
-        viewModelScope.launch {
-            val report = runCatching { fuelRepository.addFuelEntry(vehicleId, uid, odometerKm, litres, amount, fuelStation, dateMillis) }.getOrNull()
-            _isSaving.value = false
-            onDone(report)
-        }
+    fun signUp(email: String, password: String) = busy {
+        authRepository.signUp(email, password)
+            .onSuccess { _displayName.value = "" }
+            .onFailure { showMessage(it.localizedMessage ?: "Sign up failed") }
     }
 
-    fun updateFuelEntry(
-        vehicleId: String,
-        entryId: String,
-        odometerKm: Double,
-        litres: Double,
-        amount: Double,
-        fuelStation: String,
-        dateMillis: Long,
-        onDone: () -> Unit,
-    ) {
-        val uid = currentUser.value?.uid ?: return
-        _isSaving.value = true
-        viewModelScope.launch {
-            runCatching { fuelRepository.updateFuelEntry(vehicleId, entryId, uid, odometerKm, litres, amount, fuelStation, dateMillis) }
-            _isSaving.value = false
-            onDone()
-        }
+    fun sendPasswordReset(email: String) = busy {
+        authRepository.sendPasswordReset(email)
+            .onSuccess { showMessage("If $email has an account, a reset link is on its way.") }
+            .onFailure { showMessage(it.localizedMessage ?: "Couldn't send the reset email") }
     }
 
-    fun addServiceEntry(
-        vehicleId: String,
-        odometerKm: Double,
-        description: String,
-        cost: Double,
-        location: String,
-        billBase64: String,
-        billMimeType: String,
-        dateMillis: Long,
-        onDone: () -> Unit,
-    ) {
-        val uid = currentUser.value?.uid ?: return
-        _isSaving.value = true
-        viewModelScope.launch {
-            runCatching {
-                serviceRepository.addServiceEntry(
-                    vehicleId, uid, odometerKm, description, cost, location, billBase64, billMimeType, dateMillis,
+    private val _phoneCode = MutableStateFlow<PhoneCode?>(null)
+
+    /** Set once a code has been sent, until it is used or the number is changed. */
+    val phoneCode: StateFlow<PhoneCode?> = _phoneCode.asStateFlow()
+
+    fun requestPhoneCode(activity: Activity, phone: String) {
+        if (_isBusy.value) return
+        _isBusy.value = true
+        authRepository.requestPhoneCode(
+            activity, phone, _phoneCode.value?.takeIf { it.phone == phone }?.resendToken,
+            onCodeSent = {
+                _isBusy.value = false
+                _phoneCode.value = it
+            },
+            onVerified = {
+                _isBusy.value = false
+                if (currentUser.value == null) signInWithPhone(it)
+            },
+            onFailed = {
+                _isBusy.value = false
+                showMessage(
+                    when (it) {
+                        is FirebaseAuthInvalidCredentialsException -> "That phone number doesn't look right."
+                        is FirebaseTooManyRequestsException -> "Too many codes sent. Try again later, or sign in with email."
+                        is FirebaseAuthException if it.errorCode == "ERROR_OPERATION_NOT_ALLOWED" ->
+                            "Codes can't be sent to this country yet. Sign in with email instead."
+                        else -> "Couldn't send the code. ${it.localizedMessage.orEmpty()}".trim()
+                    },
+                )
+            },
+        )
+    }
+
+    fun submitPhoneCode(code: String) {
+        val sent = _phoneCode.value ?: return
+        signInWithPhone(PhoneAuthProvider.getCredential(sent.verificationId, code))
+    }
+
+    fun clearPhoneCode() {
+        _phoneCode.value = null
+    }
+
+    private fun signInWithPhone(credential: PhoneAuthCredential) = busy {
+        authRepository.signIn(credential)
+            .onSuccess {
+                _displayName.value = authRepository.currentUser?.displayName.orEmpty()
+                clearPhoneCode()
+            }
+            .onFailure {
+                showMessage(
+                    if (it is FirebaseAuthInvalidCredentialsException) "That code isn't right, or it has expired."
+                    else it.localizedMessage ?: "Sign in failed",
                 )
             }
-            _isSaving.value = false
-            onDone()
-        }
     }
 
-    fun updateServiceEntry(
-        vehicleId: String,
-        entryId: String,
-        odometerKm: Double,
-        description: String,
-        cost: Double,
-        location: String,
-        billBase64: String,
-        billMimeType: String,
-        dateMillis: Long,
-        onDone: () -> Unit,
-    ) {
-        val uid = currentUser.value?.uid ?: return
-        _isSaving.value = true
-        viewModelScope.launch {
-            runCatching {
-                serviceRepository.updateServiceEntry(
-                    vehicleId, entryId, uid, odometerKm, description, cost, location, billBase64, billMimeType, dateMillis,
-                )
+    fun signOut() {
+        setVaultUnlocked(false)
+        openAttachment = null
+        updatePrefs { it.copy(selectedVehicleId = null) }
+        authRepository.signOut()
+    }
+
+    fun setDisplayName(name: String) = busy {
+        authRepository.setDisplayName(name)
+            .onSuccess {
+                _displayName.value = name
+                val uid = currentUser.value?.uid ?: return@onSuccess
+                vehicles.value.orEmpty().forEach { vehicleRepository.setMemberName(it.id, uid, name).reportFailure() }
             }
-            _isSaving.value = false
-            onDone()
-        }
+            .onFailure { showMessage(it.localizedMessage ?: "Couldn't save your name") }
     }
 
-    fun addDocument(
-        vehicleId: String,
-        title: String,
-        type: String,
-        expiryMillis: Long?,
-        notes: String,
-        onDone: () -> Unit,
-    ) {
+    fun updatePrefs(change: (Prefs) -> Prefs) = settings.update(change)
+
+    fun selectVehicle(id: String) = updatePrefs { it.copy(selectedVehicleId = id) }
+
+    private fun shownName(): String =
+        displayName.value.ifBlank { currentUser.value?.email.orEmpty().substringBefore('@') }.ifBlank { "Member" }
+
+    fun saveVehicle(vehicle: Vehicle) {
         val uid = currentUser.value?.uid ?: return
-        _isSaving.value = true
-        viewModelScope.launch {
-            runCatching { paperRepository.addDocument(vehicleId, uid, title, type, expiryMillis, notes) }
-            _isSaving.value = false
-            onDone()
+        if (vehicle.id.isBlank()) {
+            val (id, task) = vehicleRepository.createVehicle(uid, shownName(), vehicle)
+            task.reportFailure()
+            selectVehicle(id)
+        } else {
+            vehicleRepository.updateVehicle(vehicle).reportFailure()
         }
     }
 
-    fun addDocumentVersion(
-        vehicleId: String,
-        documentId: String,
-        imageBase64: String,
-        mimeType: String,
-        sizeBytes: Long,
-        onDone: () -> Unit,
-    ) {
+    fun createInvite(vehicleId: String, onReady: (String) -> Unit) = busy {
+        val uid = currentUser.value?.uid ?: return@busy
+        runCatching { vehicleRepository.createInvite(vehicleId, uid) }
+            .onSuccess(onReady)
+            .onFailure { showMessage("Couldn't create an invite. ${it.localizedMessage.orEmpty()}".trim()) }
+    }
+
+    fun joinWithInvite(code: String, onJoined: () -> Unit) = busy {
+        val uid = currentUser.value?.uid ?: return@busy
+        runCatching { vehicleRepository.joinWithInvite(code, uid, shownName()) }
+            .onSuccess {
+                selectVehicle(it)
+                onJoined()
+            }
+            .onFailure {
+                showMessage(if (it is InviteException) it.message else "Couldn't join. ${it.localizedMessage.orEmpty()}".trim())
+            }
+    }
+
+    fun saveFuel(vehicleId: String, entry: FuelEntry) {
         val uid = currentUser.value?.uid ?: return
-        _isSaving.value = true
-        viewModelScope.launch {
-            runCatching { paperRepository.addVersion(vehicleId, documentId, uid, imageBase64, mimeType, sizeBytes) }
-            _isSaving.value = false
-            onDone()
-        }
+        fuelRepository.save(vehicleId, entry.copy(createdBy = entry.createdBy.ifBlank { uid })).reportFailure()
     }
 
-    fun deleteDocumentVersion(vehicleId: String, documentId: String, versionId: String) {
-        paperRepository.deleteVersion(vehicleId, documentId, versionId)
-    }
+    fun deleteFuel(vehicleId: String, entryId: String) = fuelRepository.delete(vehicleId, entryId).reportFailure()
 
-    fun addVehicleDetail(vehicleId: String, label: String, value: String, sortOrder: Int, onDone: () -> Unit) {
+    fun saveService(vehicleId: String, entry: ServiceEntry) {
         val uid = currentUser.value?.uid ?: return
-        _isSaving.value = true
-        viewModelScope.launch {
-            runCatching { vehicleRepository.addDetail(vehicleId, uid, label, value, sortOrder) }
-            _isSaving.value = false
-            onDone()
-        }
+        serviceRepository.save(vehicleId, entry.copy(createdBy = entry.createdBy.ifBlank { uid })).reportFailure()
     }
 
-    fun deleteVehicleDetail(vehicleId: String, detailId: String) {
-        vehicleRepository.deleteDetail(vehicleId, detailId)
-    }
+    fun deleteService(vehicleId: String, entryId: String) = serviceRepository.delete(vehicleId, entryId).reportFailure()
 
-    fun addCustomReminder(
-        vehicleId: String,
-        title: String,
-        dueAtMillis: Long?,
-        dueAtKm: Double?,
-        notes: String,
-        onDone: () -> Unit,
-    ) {
+    fun addDocument(vehicleId: String, document: PaperDocument, file: Attachment?) {
         val uid = currentUser.value?.uid ?: return
-        _isSaving.value = true
-        viewModelScope.launch {
-            runCatching { vehicleRepository.addReminder(vehicleId, uid, title, dueAtMillis, dueAtKm, notes) }
-            _isSaving.value = false
-            onDone()
-        }
+        val id = paperRepository.newDocumentId(vehicleId)
+        paperRepository.addDocument(vehicleId, uid, document.copy(id = id)).reportFailure()
+        if (file != null) addVersion(vehicleId, id, 1, file)
     }
 
-    fun deleteCustomReminder(vehicleId: String, reminderId: String) {
-        vehicleRepository.deleteReminder(vehicleId, reminderId)
+    fun setDocumentExpiry(vehicleId: String, documentId: String, expiryMillis: Long) =
+        paperRepository.setExpiry(vehicleId, documentId, expiryMillis).reportFailure()
+
+    fun addVersion(vehicleId: String, documentId: String, versionNumber: Int, file: Attachment) {
+        val uid = currentUser.value?.uid ?: return
+        paperRepository.addVersion(
+            vehicleId, documentId, uid, versionNumber, file.base64, file.mimeType, file.base64.length * 3L / 4,
+        ).reportFailure()
     }
 
-    fun createVehicle(name: String, makeModel: String, onDone: (String?) -> Unit) {
-        val uid = currentUser.value?.uid
-        if (uid == null) {
-            onDone(null)
-            return
-        }
-        viewModelScope.launch {
-            val id = runCatching { vehicleRepository.createVehicle(uid, name, makeModel) }.getOrNull()
-            onDone(id)
-        }
+    fun deleteVersion(vehicleId: String, documentId: String, versionId: String) =
+        paperRepository.deleteVersion(vehicleId, documentId, versionId).reportFailure()
+
+    fun deleteDocument(vehicleId: String, documentId: String, versionIds: List<String>) =
+        paperRepository.deleteDocument(vehicleId, documentId, versionIds).reportFailure()
+
+    fun addDetail(vehicleId: String, label: String, value: String) {
+        val uid = currentUser.value?.uid ?: return
+        val order = (details.value.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        vehicleRepository.addDetail(vehicleId, uid, label, value, order).reportFailure()
     }
 
-    fun setNextServiceReminder(vehicleId: String, dueKm: Double?, note: String, onDone: () -> Unit) {
-        viewModelScope.launch {
-            runCatching { vehicleRepository.setNextServiceReminder(vehicleId, dueKm, note) }
-            onDone()
-        }
+    fun deleteDetail(vehicleId: String, detailId: String) = vehicleRepository.deleteDetail(vehicleId, detailId).reportFailure()
+
+    fun addReminder(vehicleId: String, reminder: CustomReminder) {
+        val uid = currentUser.value?.uid ?: return
+        vehicleRepository.addReminder(vehicleId, uid, reminder).reportFailure()
     }
+
+    fun deleteReminder(vehicleId: String, reminderId: String) =
+        vehicleRepository.deleteReminder(vehicleId, reminderId).reportFailure()
 }
