@@ -11,10 +11,30 @@ service cloud.firestore {
     }
 
     match /vehicles/{vehicleId} {
-      allow read, update, delete: if isVehicleMember(vehicleId);
+      allow read, update, delete: if isSignedIn() && request.auth.uid in resource.data.members;
       allow create: if isSignedIn() && request.auth.uid in request.resource.data.members;
 
       match /fuelEntries/{entryId} {
+        allow read, create, update, delete: if isVehicleMember(vehicleId);
+      }
+
+      match /serviceEntries/{entryId} {
+        allow read, create, update, delete: if isVehicleMember(vehicleId);
+      }
+
+      match /documents/{docId} {
+        allow read, create, update, delete: if isVehicleMember(vehicleId);
+
+        match /versions/{versionId} {
+          allow read, create, update, delete: if isVehicleMember(vehicleId);
+        }
+      }
+
+      match /details/{detailId} {
+        allow read, create, update, delete: if isVehicleMember(vehicleId);
+      }
+
+      match /reminders/{reminderId} {
         allow read, create, update, delete: if isVehicleMember(vehicleId);
       }
     }
