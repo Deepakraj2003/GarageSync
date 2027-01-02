@@ -78,8 +78,8 @@ private fun Dashboard(data: VehicleData, items: List<ReminderItem>, go: (String)
         if (left != null && progress != null) {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Label(if (left >= 0) "Service in ${km(left)}" else "Service overdue by ${km(-left)}", weight = 600)
-                    Label("${(progress * 100).toInt()}%", weight = 600)
+                    Label(if (left >= 0) "Service in ${km(left)}" else "Service overdue by ${km(-left)}", Modifier.weight(1f), weight = 600)
+                    Label("${(progress * 100).toInt()}%", Modifier.padding(start = 8.dp), weight = 600)
                 }
                 Meter(progress, Amber, colors.heroTrack, 6.dp)
             }
@@ -93,7 +93,7 @@ private fun Dashboard(data: VehicleData, items: List<ReminderItem>, go: (String)
             Triple("Details", Glyph.Info, "details"),
         ).forEach { (label, glyph, route) ->
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button) { go(route) },
+                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { go(route) }.padding(bottom = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(Modifier.size(56.dp).clip(CircleShape).background(colors.card), contentAlignment = Alignment.Center) { GlyphIcon(glyph) }
@@ -141,17 +141,18 @@ private fun SpendingPanel(data: VehicleData, onOpen: () -> Unit) {
     val month = months[selected]
     val previous = months.getOrNull(selected - 1)
     Panel(padding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), horizontalArrangement = Arrangement.SpaceBetween) {
+        // The badge drops below the amount when the two don't fit side by side.
+        FlowRow(Modifier.fillMaxWidth().clickable(onClick = onOpen), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Column {
                 Label("Spent in ${month.month.longName()}", color = colors.muted)
                 Figure(money(month.total), 34, Modifier.padding(top = 2.dp))
             }
             val diff = previous?.let { month.total - it.total }
             when {
-                diff == null -> Pill("First month shown", colors.background, colors.ink)
-                diff == 0.0 -> Pill("Same as ${previous.month.shortName()}", colors.chip, colors.ink)
-                diff > 0 -> Pill("${money(diff)} more than ${previous.month.shortName()}", colors.chip, colors.ink)
-                else -> Pill("${money(-diff)} less than ${previous.month.shortName()}", colors.good, colors.onGood)
+                diff == null -> Pill("First month shown", colors.background, colors.ink, small = true)
+                diff == 0.0 -> Pill("Same as ${previous.month.shortName()}", colors.chip, colors.ink, small = true)
+                diff > 0 -> Pill("${money(diff)} more than ${previous.month.shortName()}", colors.chip, colors.ink, small = true)
+                else -> Pill("${money(-diff)} less than ${previous.month.shortName()}", colors.good, colors.onGood, small = true)
             }
         }
         BarChart(

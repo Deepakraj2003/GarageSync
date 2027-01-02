@@ -78,7 +78,7 @@ fun BarChart(
                 @Composable
                 fun Piece(value: Double, color: Color) {
                     if (value > 0) {
-                        val h = maxOf(4.dp, (barArea - 2.dp) * (value / max).toFloat())
+                        val h = maxOf(4.dp, (barArea - 6.dp) * (value / max).toFloat())
                         Box(Modifier.size(30.dp, h).clip(RoundedCornerShape(minOf(8.dp, h / 2))).background(color))
                     }
                 }

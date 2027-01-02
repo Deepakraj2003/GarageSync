@@ -37,13 +37,13 @@ fun SignInScreen(viewModel: GarageSyncViewModel) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.hero).statusBarsPadding().imePadding()) {
         val viewport = maxHeight
-        Column(Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true).heightIn(min = viewport)) {
+        Column(Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true).heightIn(min = viewport), verticalArrangement = Arrangement.Bottom) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             Column(
-                Modifier.fillMaxWidth().weight(1f).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 34.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.Bottom),
+                Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Image(painterResource(R.drawable.ic_logo), null, Modifier.size(84.dp))
+                Image(painterResource(R.drawable.ic_logo), null, Modifier.size(72.dp))
                 Column {
                     Figure("GarageSync", 42)
                     Label("Fuel, service and papers for every vehicle, in one place.", Modifier.padding(top = 8.dp), size = 18f, color = colors.heroMuted)

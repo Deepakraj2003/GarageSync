@@ -78,8 +78,6 @@ data class VehicleData(
         if (due <= from) 1f else ((odometer - from) / (due - from)).toFloat().coerceIn(0f, 1f)
     }
 
-    val hasPending: Boolean = fuel.any { it.isPending } || service.any { it.isPending }
-
     fun months(count: Int, now: YearMonth = YearMonth.now()): List<MonthSpend> =
         (count - 1 downTo 0).map { back ->
             val month = now.minusMonths(back.toLong())

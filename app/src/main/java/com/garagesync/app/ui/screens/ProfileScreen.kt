@@ -66,7 +66,6 @@ fun ProfileScreen(viewModel: GarageSyncViewModel, garage: List<VehicleData>, onB
     val user by viewModel.currentUser.collectAsState()
     val name by viewModel.displayName.collectAsState()
     val prefs by viewModel.prefs.collectAsState()
-    val documents by viewModel.documents.collectAsState()
     var dialog by rememberSaveable { mutableStateOf("") }
     val email = user.contact()
     val saveExcel = rememberReportSaver(viewModel, excel = true, "All entries") { garage }
@@ -121,9 +120,9 @@ fun ProfileScreen(viewModel: GarageSyncViewModel, garage: List<VehicleData>, onB
             }
         }
         OutlineButton("Sign out", Glyph.SignOut, { dialog = "signout" }, ink = colors.danger)
-        val pending = garage.any { it.hasPending } || documents.any { it.isPending }
+        val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
         Label(
-            if (pending) "Some changes are waiting to sync" else "All changes synced", Modifier.fillMaxWidth(), size = 14f, color = colors.muted,
+            "Version $version", Modifier.fillMaxWidth(), size = 14f, color = colors.muted,
             align = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }

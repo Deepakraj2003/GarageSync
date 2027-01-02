@@ -254,9 +254,11 @@ fun Stat(value: String, label: String, mutedColor: Color = colors.muted) = Colum
 }
 
 @Composable
-fun Pill(text: String, background: Color, ink: Color, modifier: Modifier = Modifier) = Label(
-    text, modifier.clip(RoundedCornerShape(12.dp)).background(background).padding(horizontal = 11.dp, vertical = 6.dp),
-    size = 14f, weight = 600, color = ink,
+fun Pill(text: String, background: Color, ink: Color, modifier: Modifier = Modifier, small: Boolean = false) = Label(
+    text,
+    modifier.clip(RoundedCornerShape(if (small) 9.dp else 12.dp)).background(background)
+        .padding(horizontal = if (small) 8.dp else 11.dp, vertical = if (small) 3.dp else 6.dp),
+    size = if (small) 12.5f else 14f, weight = 600, color = ink, maxLines = 1,
 )
 
 @Composable
