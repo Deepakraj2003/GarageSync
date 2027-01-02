@@ -94,6 +94,23 @@ class VehicleRepository(private val db: FirebaseFirestore) {
         return vehicleId
     }
 
+    /** Unused codes go too, or the person removed could join again with the one they were sent. */
+    suspend fun removeMember(vehicleId: String, ownerId: String, memberId: String) {
+        val codes = invites.whereEqualTo("createdBy", ownerId).whereEqualTo("vehicleId", vehicleId).get(Source.SERVER).await()
+        db.runBatch { batch ->
+            codes.documents.forEach { batch.delete(it.reference) }
+            batch.update(vehicles.document(vehicleId), withoutMember(memberId))
+        }.await()
+    }
+
+    suspend fun leaveVehicle(vehicleId: String, uid: String) {
+        // Fails straight away when offline, where the update alone would wait for a connection.
+        vehicles.document(vehicleId).get(Source.SERVER).await()
+        vehicles.document(vehicleId).update(withoutMember(uid)).await()
+    }
+
+    private fun withoutMember(uid: String) = mapOf("members" to FieldValue.arrayRemove(uid), "memberNames.$uid" to FieldValue.delete())
+
     private fun DocumentSnapshot.toVehicle(): Vehicle = Vehicle(
         id = id,
         name = getString("name").orEmpty(),

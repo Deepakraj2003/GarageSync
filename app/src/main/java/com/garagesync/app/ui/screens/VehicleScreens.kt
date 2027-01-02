@@ -167,6 +167,8 @@ fun DetailsScreen(viewModel: GarageSyncViewModel, data: VehicleData, onBack: () 
     val busy by viewModel.isBusy.collectAsState()
     var addingDetail by rememberSaveable { mutableStateOf(false) }
     var openDetail by remember { mutableStateOf<VehicleDetailField?>(null) }
+    var removing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var leaving by rememberSaveable { mutableStateOf(false) }
     val vehicle = data.vehicle
     val uid = user?.uid
     fun until(type: String) = documents.filter { it.type == type }.mapNotNull { it.expiryMillis }.maxOrNull()?.let(::fullDate) ?: "Not added"
@@ -223,7 +225,11 @@ fun DetailsScreen(viewModel: GarageSyncViewModel, data: VehicleData, onBack: () 
                 Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Initial(shown, 40.dp, 15f)
                     Label(if (member == uid) "You" else shown, Modifier.weight(1f), size = 16f, weight = 600, maxLines = 1)
-                    Label(if (member == vehicle.ownerId) "Owner" else "Member", size = 14f, color = colors.muted)
+                    if (uid == vehicle.ownerId && member != uid) {
+                        TextTap("Remove", { if (!busy) removing = member to shown }, color = colors.danger)
+                    } else {
+                        Label(if (member == vehicle.ownerId) "Owner" else "Member", size = 14f, color = colors.muted)
+                    }
                 }
             }
             if (uid == vehicle.ownerId) {
@@ -243,6 +249,9 @@ fun DetailsScreen(viewModel: GarageSyncViewModel, data: VehicleData, onBack: () 
             }
         }
         OutlineButton("Add another vehicle", Glyph.Plus, { go("vehicle") })
+        if (uid != null && uid != vehicle.ownerId) {
+            TextTap("Leave vehicle", { if (!busy) leaving = true }, Modifier.fillMaxWidth(), colors.danger)
+        }
     }
     if (addingDetail) {
         var label by rememberSaveable { mutableStateOf("") }
@@ -260,6 +269,18 @@ fun DetailsScreen(viewModel: GarageSyncViewModel, data: VehicleData, onBack: () 
                 TextButton(enabled = label.isNotBlank() && value.isNotBlank(), onClick = { viewModel.addDetail(vehicle.id, label.trim(), value.trim()); addingDetail = false }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { addingDetail = false }) { Text("Cancel") } },
+        )
+    }
+    removing?.let { (member, shown) ->
+        ConfirmDialog(
+            "Remove $shown?", "They will no longer see ${vehicle.name}. What they added stays. Invite codes you've already sent will stop working.",
+            "Remove", { viewModel.removeMember(vehicle, member, shown); removing = null }, { removing = null },
+        )
+    }
+    if (leaving) {
+        ConfirmDialog(
+            "Leave ${vehicle.name}?", "You will no longer see it. What you added stays for the others. To come back, you'll need a new invite code.",
+            "Leave", { leaving = false; viewModel.leaveVehicle(vehicle, onBack) }, { leaving = false },
         )
     }
     openDetail?.let { d ->

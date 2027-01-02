@@ -205,6 +205,7 @@ fun EntryRow(
     value: String = "",
     valueNote: String = "",
     glyph: Glyph? = null,
+    chevron: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) = Row(
     Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -223,6 +224,7 @@ fun EntryRow(
             if (valueNote.isNotEmpty()) Label(valueNote, size = 14f, color = colors.muted)
         }
     }
+    if (chevron) GlyphIcon(Glyph.ChevronRight, size = 20, stroke = 2f)
 }
 
 @Composable

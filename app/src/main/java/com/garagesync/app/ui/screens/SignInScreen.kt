@@ -10,6 +10,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.*
+import com.garagesync.app.R
 import com.garagesync.app.data.logic.*
 import com.garagesync.app.data.model.*
 import com.garagesync.app.ui.GarageSyncViewModel
@@ -17,6 +18,7 @@ import com.garagesync.app.ui.components.*
 import com.garagesync.app.ui.theme.*
 import com.garagesync.app.util.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
@@ -41,9 +43,7 @@ fun SignInScreen(viewModel: GarageSyncViewModel) {
                 Modifier.fillMaxWidth().weight(1f).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 34.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.Bottom),
             ) {
-                Box(Modifier.size(68.dp).clip(RoundedCornerShape(22.dp)).background(Amber), contentAlignment = Alignment.Center) {
-                    GlyphIcon(Glyph.Car, size = 42, stroke = 1.9f, tint = Navy)
-                }
+                Image(painterResource(R.drawable.ic_logo), null, Modifier.size(84.dp))
                 Column {
                     Figure("GarageSync", 42)
                     Label("Fuel, service and papers for every vehicle, in one place.", Modifier.padding(top = 8.dp), size = 18f, color = colors.heroMuted)

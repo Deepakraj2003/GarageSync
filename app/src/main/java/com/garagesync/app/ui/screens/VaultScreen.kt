@@ -1,5 +1,7 @@
 package com.garagesync.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -17,6 +19,9 @@ import com.garagesync.app.ui.components.*
 import com.garagesync.app.ui.theme.*
 import com.garagesync.app.util.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.fragment.app.FragmentActivity
 import java.time.LocalDate
@@ -92,16 +97,19 @@ fun VaultScreen(viewModel: GarageSyncViewModel, data: VehicleData, go: (String) 
         },
     ) {
         SectionTitle("Documents")
-        val tiles: List<Pair<String, PaperDocument?>> =
-            CORE_TYPES.flatMap { type -> documents.filter { it.type == type }.ifEmpty { listOf(null) }.map { type to it } } +
-                documents.filter { it.type !in CORE_TYPES }.map { it.type to it }
-        Column(Modifier.offset(y = (-4).dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            tiles.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    pair.forEach { (type, doc) ->
-                        DocumentTile(type, doc, Modifier.weight(1f)) { go(if (doc == null) "add_document?type=$type" else "document/${doc.id}") }
+        Panel(Modifier.offset(y = (-4).dp), PaddingValues(horizontal = 20.dp, vertical = 4.dp)) {
+            DOCUMENT_TYPES.forEachIndexed { i, (type, name) ->
+                // "Other" also takes any type this version doesn't know, so nothing goes missing.
+                val saved = documents.filter { it.type == type || (type == "Other" && DOCUMENT_TYPES.none { (known) -> known == it.type }) }
+                if (i > 0) Divider()
+                Section(name, Glyph.File, { DocumentStatus(saved) }, faded = saved.isEmpty()) {
+                    saved.forEach { doc ->
+                        EntryRow(documentName(doc.type, doc.title), doc.expiryMillis?.let(::endText) ?: "No end date", chevron = true) { go("document/${doc.id}") }
+                        Divider()
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    AddRow(if (saved.isNotEmpty()) "Add another" else if (type == "Other") "Add a document" else "Add ${if (type in listOf("RC", "PUC")) name else name.lowercase()}") {
+                        go("add_document?type=$type")
+                    }
                 }
             }
         }
@@ -111,17 +119,15 @@ fun VaultScreen(viewModel: GarageSyncViewModel, data: VehicleData, go: (String) 
                 data.fuel.filter { it.billBase64.isNotBlank() }.map { Bill("Fuel fill-up", it.dateMillis, it.amount, Attachment(it.billBase64, it.billMimeType, "Fuel bill")) })
                 .sortedByDescending { it.dateMillis }
         }
-        Panel(padding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Bills")
-                Label("${bills.size} saved", size = 14f, color = colors.muted)
-            }
-            if (bills.isEmpty()) Label("Bills you attach to fuel and service entries show here.", Modifier.padding(top = 4.dp, bottom = 14.dp), color = colors.muted)
-            bills.forEachIndexed { i, bill ->
-                if (i > 0) Divider()
-                EntryRow(bill.title, fullDate(bill.dateMillis), money(bill.amount), if (bill.file.isPdf) "PDF" else "Photo") {
-                    viewModel.openAttachment = bill.file
-                    go("viewer")
+        Panel(padding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)) {
+            Section("Bills", Glyph.File, { Label("${bills.size} saved", size = 14f, color = colors.muted) }, faded = bills.isEmpty()) {
+                if (bills.isEmpty()) Label("Bills you attach to fuel and service entries show here.", Modifier.padding(bottom = 14.dp), color = colors.muted)
+                bills.forEachIndexed { i, bill ->
+                    if (i > 0) Divider()
+                    EntryRow(bill.title, fullDate(bill.dateMillis), money(bill.amount), if (bill.file.isPdf) "PDF" else "Photo") {
+                        viewModel.openAttachment = bill.file
+                        go("viewer")
+                    }
                 }
             }
         }
@@ -129,26 +135,50 @@ fun VaultScreen(viewModel: GarageSyncViewModel, data: VehicleData, go: (String) 
     }
 }
 
+private fun endText(expiry: Long) = "${if (daysUntil(expiry) < 0) "Ended" else "Ends"} ${fullDate(expiry)}"
+
+/** A heading that is always there and opens or closes what's under it. */
 @Composable
-private fun DocumentTile(type: String, doc: PaperDocument?, modifier: Modifier, onClick: () -> Unit) = Column(
-    modifier.heightIn(min = 126.dp).clip(RoundedCornerShape(26.dp)).background(colors.card).clickable(onClick = onClick).padding(16.dp),
-    verticalArrangement = Arrangement.SpaceBetween,
-) {
-    GlyphIcon(Glyph.File, size = 26, tint = if (doc == null) colors.slate else colors.ink)
-    Column(Modifier.padding(top = 18.dp)) {
-        Label(documentName(type, doc?.title.orEmpty()), size = 16f, weight = 600, maxLines = 1)
-        val expiry = doc?.expiryMillis
-        when {
-            doc == null -> Label("Not added", size = 14f, color = colors.muted)
-            expiry == null -> Label("Added", size = 14f, color = colors.muted)
-            daysUntil(expiry) <= 30 -> Label(
-                "${if (daysUntil(expiry) < 0) "Ended" else "Ends"} ${fullDate(expiry)}",
-                Modifier.padding(top = 3.dp).clip(RoundedCornerShape(8.dp)).background(colors.amberSoft).padding(horizontal = 8.dp, vertical = 3.dp),
-                size = 13f, weight = 600, color = colors.onAmberSoft, maxLines = 1,
-            )
-            else -> Label("Ends ${fullDate(expiry)}", size = 14f, color = colors.muted, maxLines = 1)
+private fun Section(title: String, glyph: Glyph, status: @Composable () -> Unit, faded: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "close" else "open") { open = !open }
+            .semantics { stateDescription = if (open) "Open" else "Closed" }.heightIn(min = 68.dp).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        GlyphIcon(glyph, tint = if (faded) colors.slate else colors.ink)
+        Column(Modifier.weight(1f)) {
+            Label(title, size = 17f, weight = 600, maxLines = 1)
+            status()
         }
+        GlyphIcon(Glyph.ChevronDown, Modifier.rotate(turn), size = 22, stroke = 2f)
     }
+    AnimatedVisibility(open) { Column(Modifier.padding(start = 40.dp, bottom = 6.dp), content = content) }
+}
+
+/** How many are saved and the end date that needs attention first. */
+@Composable
+private fun DocumentStatus(saved: List<PaperDocument>) {
+    val expiry = saved.mapNotNull { it.expiryMillis }.minOrNull()
+    when {
+        saved.isEmpty() -> Label("Not added", size = 14f, color = colors.muted)
+        expiry == null -> Label(if (saved.size == 1) "Added" else "${saved.size} saved", size = 14f, color = colors.muted)
+        daysUntil(expiry) <= 30 -> Label(
+            endText(expiry), Modifier.padding(top = 3.dp).clip(RoundedCornerShape(8.dp)).background(colors.amberSoft).padding(horizontal = 8.dp, vertical = 3.dp),
+            size = 13f, weight = 600, color = colors.onAmberSoft, maxLines = 1,
+        )
+        else -> Label(if (saved.size == 1) endText(expiry) else "${saved.size} saved, first ends ${fullDate(expiry)}", size = 14f, color = colors.muted, maxLines = 1)
+    }
+}
+
+@Composable
+private fun AddRow(text: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    GlyphIcon(Glyph.Plus, size = 20, stroke = 2f)
+    Label(text, size = 16f, weight = 600)
 }
 
 @Composable

@@ -23,6 +23,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -276,6 +277,28 @@ class GarageSyncViewModel(appGraph: AppGraph) : ViewModel() {
             .onFailure {
                 showMessage(if (it is InviteException) it.message else "Couldn't join. ${it.localizedMessage.orEmpty()}".trim())
             }
+    }
+
+    fun removeMember(vehicle: Vehicle, memberId: String, name: String) = busy {
+        runCatching { vehicleRepository.removeMember(vehicle.id, vehicle.ownerId, memberId) }
+            .onSuccess { showMessage("$name can no longer see ${vehicle.name}.") }
+            .onFailure { showMessage(sharingProblem("Couldn't remove $name.", it)) }
+    }
+
+    fun leaveVehicle(vehicle: Vehicle, onLeft: () -> Unit) = busy {
+        val uid = currentUser.value?.uid ?: return@busy
+        runCatching { vehicleRepository.leaveVehicle(vehicle.id, uid) }
+            .onSuccess {
+                updatePrefs { it.copy(selectedVehicleId = null) }
+                showMessage("You left ${vehicle.name}.")
+                onLeft()
+            }
+            .onFailure { showMessage(sharingProblem("Couldn't leave ${vehicle.name}.", it)) }
+    }
+
+    private fun sharingProblem(what: String, cause: Throwable): String {
+        val offline = (cause as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.UNAVAILABLE
+        return if (offline) "$what Connect to the internet and try again." else "$what ${cause.localizedMessage.orEmpty()}".trim()
     }
 
     fun saveFuel(vehicleId: String, entry: FuelEntry) {
